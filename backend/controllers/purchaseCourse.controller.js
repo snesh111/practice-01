@@ -4,7 +4,8 @@ import { CoursePurchase } from "../models/purchaseCourse.model.js";
 import { Lecture } from "../models/lecture.model.js";
 import { User } from "../models/user.model.js";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+// Fallback prevents server crash if process.env.STRIPE_SECRET_KEY is missing/empty
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_dummykey1234567890");
 
 export const createCheckoutSession = async (req, res) => {
   try {
@@ -21,7 +22,6 @@ export const createCheckoutSession = async (req, res) => {
       status: "pending",
     });
 
-
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ["card"],
       line_items: [
@@ -32,7 +32,7 @@ export const createCheckoutSession = async (req, res) => {
               name: course.courseTitle,
               images: [course.courseThumbnail],
             },
-            unit_amount: course.coursePrice * 100, 
+            unit_amount: course.coursePrice * 100,
           },
           quantity: 1,
         },
@@ -45,7 +45,7 @@ export const createCheckoutSession = async (req, res) => {
         userId: userId,
       },
       shipping_address_collection: {
-        allowed_countries: ["IN"], 
+        allowed_countries: ["IN"],
       },
     });
 
@@ -55,16 +55,16 @@ export const createCheckoutSession = async (req, res) => {
         .json({ success: false, message: "Error while creating session" });
     }
 
-    
     newPurchase.paymentId = session.id;
     await newPurchase.save();
 
     return res.status(200).json({
       success: true,
-      url: session.url, 
+      url: session.url,
     });
   } catch (error) {
     console.log(error);
+    return res.status(500).json({ message: "Failed to create checkout session" });
   }
 };
 
@@ -86,7 +86,6 @@ export const stripeWebhook = async (req, res) => {
     return res.status(400).send(`Webhook error: ${error.message}`);
   }
 
-  
   if (event.type === "checkout.session.completed") {
     console.log("check session complete is called");
 
@@ -116,14 +115,13 @@ export const stripeWebhook = async (req, res) => {
       await purchase.save();
       await User.findByIdAndUpdate(
         purchase.userId,
-        { $addToSet: { enrolledCourses: purchase.courseId._id } }, 
+        { $addToSet: { enrolledCourses: purchase.courseId._id } },
         { new: true }
       );
 
-      
       await Course.findByIdAndUpdate(
         purchase.courseId._id,
-        { $addToSet: { enrolledStudents: purchase.userId } }, 
+        { $addToSet: { enrolledStudents: purchase.userId } },
         { new: true }
       );
     } catch (error) {
@@ -133,6 +131,7 @@ export const stripeWebhook = async (req, res) => {
   }
   res.status(200).send();
 };
+
 export const getCourseDetailWithPurchaseStatus = async (req, res) => {
   try {
     const { courseId } = req.params;
@@ -151,10 +150,11 @@ export const getCourseDetailWithPurchaseStatus = async (req, res) => {
 
     return res.status(200).json({
       course,
-      purchased: !!purchased, 
+      purchased: !!purchased,
     });
   } catch (error) {
     console.log(error);
+    return res.status(500).json({ message: "Failed to get course details" });
   }
 };
 
@@ -173,5 +173,6 @@ export const getAllPurchasedCourse = async (_, res) => {
     });
   } catch (error) {
     console.log(error);
+    return res.status(500).json({ message: "Failed to get purchased courses" });
   }
 };
